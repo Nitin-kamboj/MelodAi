@@ -6,6 +6,7 @@ import com.example.MelodAI.repository.usersRepository;
 import com.example.MelodAI.repository.CreditsRepository;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
+import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.StripeObject;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
@@ -57,7 +58,20 @@ public class WebhookController {
 
         System.out.println("📩 Verified event type: " + event.getType() + " | ID: " + event.getId());
 
-        StripeObject stripeObject = event.getDataObjectDeserializer().getObject().orElse(null);
+        EventDataObjectDeserializer dataObjectDeserializer = event.getDataObjectDeserializer();
+        StripeObject stripeObject = dataObjectDeserializer.getObject().orElseGet(() -> {
+            try {
+                return dataObjectDeserializer.deserializeUnsafe();
+            } catch (Exception e) {
+                System.out.println("❌ Unsafe deserialization failed: " + e.getMessage());
+                return null;
+            }
+        });
+
+        if (stripeObject == null) {
+            System.out.println("❌ stripeObject is null for event: " + event.getId());
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Deserialization failed");
+        }
 
         switch (event.getType()) {
             case "checkout.session.completed":
