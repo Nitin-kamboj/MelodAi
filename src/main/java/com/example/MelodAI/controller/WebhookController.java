@@ -39,7 +39,8 @@ public class WebhookController {
 
         System.out.println("🔥 WEBHOOK RECEIVED!");
 
-        if (sigHeader == null) {
+        if (sigHeader == null || sigHeader.isBlank()) {
+            System.out.println("Missing Stripe-Signature header");
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Missing Stripe-Signature header");
         }
 
@@ -50,8 +51,11 @@ public class WebhookController {
             System.out.println("❌ SIGNATURE VERIFICATION FAILED: " + e.getMessage());
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Invalid signature");
         } catch (Exception e) {
+            System.out.println("❌ WEBHOOK PARSING ERROR: " + e.getMessage());
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Parsing error");
         }
+
+        System.out.println("📩 Verified event type: " + event.getType() + " | ID: " + event.getId());
 
         StripeObject stripeObject = event.getDataObjectDeserializer().getObject().orElse(null);
 
