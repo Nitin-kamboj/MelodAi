@@ -22,12 +22,12 @@ public class StripeService {
         Stripe.apiKey = secretKey;
     }
 
-    public String createCheckoutSession(Long amount, String productName) throws StripeException {
+    public String createCheckoutSession(Long amount, String productName, String email) throws StripeException {
         // Redirect URLs after payment success or cancellation
         String successUrl = frontendUrl + "/dashboard?session_id={CHECKOUT_SESSION_ID}";
         String cancelUrl = frontendUrl + "/checkout";
 
-        SessionCreateParams params = SessionCreateParams.builder()
+        SessionCreateParams.Builder paramsBuilder = SessionCreateParams.builder()
                 .setMode(SessionCreateParams.Mode.PAYMENT)
                 .setSuccessUrl(successUrl)
                 .setCancelUrl(cancelUrl)
@@ -46,11 +46,17 @@ public class StripeService {
                                                 .build()
                                 )
                                 .build()
-                )
-                .build();
+                );
+
+        if (email != null && !email.isBlank()) {
+            paramsBuilder.setCustomerEmail(email);
+        }
+
+
+
 
         // Create a Stripe Checkout Session
-        Session session = Session.create(params);
+        Session session = Session.create(paramsBuilder.build());
 
         // Return the secure Stripe-hosted payment URL
         return session.getUrl();
