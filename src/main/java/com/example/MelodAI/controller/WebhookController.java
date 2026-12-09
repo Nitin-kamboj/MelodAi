@@ -82,7 +82,7 @@ public class WebhookController {
                             int creditsToAdd = calculateCreditsForAmount(amountTotal);
 
                             // Fetch existing credit record or create a new one using user.getId()
-                            Credits userCredits = creditsRepository.findById(user.getId())
+                            Credits userCredits = creditsRepository.findByUser(user)
                                     .orElseGet(() -> {
                                         Credits newCredits = new Credits();
                                         newCredits.setUser(user);
