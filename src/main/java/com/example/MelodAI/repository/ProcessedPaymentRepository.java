@@ -8,7 +8,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public interface Processed_Payment_Repository extends JpaRepository<Processed_Payment, Long> {
+public interface ProcessedPaymentRepository extends JpaRepository<Processed_Payment, Long> {
     @Modifying
     @Query(value = """
     INSERT INTO processed_payments (stripe_session_id, user_id, credits_granted, processed_at)
