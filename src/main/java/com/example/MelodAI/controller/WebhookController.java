@@ -1,136 +1,85 @@
 package com.example.MelodAI.controller;
 
-import com.example.MelodAI.model.Users;
-import com.example.MelodAI.model.Credits;
-import com.example.MelodAI.repository.usersRepository;
-import com.example.MelodAI.repository.CreditsRepository;
+import com.example.MelodAI.service.CreditService;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.model.Event;
 import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.StripeObject;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
-import jakarta.transaction.Transactional;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Optional;
-
+@Slf4j
 @RestController
 @RequestMapping("/api/payment")
+@RequiredArgsConstructor
 public class WebhookController {
+
+    private final CreditService creditService;
 
     @Value("${stripe.webhook.secret}")
     private String endpointSecret;
 
-    @Autowired
-    private usersRepository userRepository;
-
-    @Autowired
-    private CreditsRepository creditsRepository;
-
     @PostMapping("/webhook")
-    @Transactional
     public ResponseEntity<String> handleStripeWebhook(
             @RequestBody String payload,
             @RequestHeader("Stripe-Signature") String sigHeader) {
 
-        System.out.println("🔥 WEBHOOK RECEIVED!");
-
-        if (sigHeader == null || sigHeader.isBlank()) {
-            System.out.println("Missing Stripe-Signature header");
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Missing Stripe-Signature header");
-        }
-
+        // 1. Verify the request really came from Stripe
         Event event;
         try {
             event = Webhook.constructEvent(payload, sigHeader, endpointSecret);
         } catch (SignatureVerificationException e) {
-            System.out.println("❌ SIGNATURE VERIFICATION FAILED: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Invalid signature");
+            log.warn("Invalid Stripe signature");
+            return ResponseEntity.badRequest().body("Invalid signature");
         } catch (Exception e) {
-            System.out.println("❌ WEBHOOK PARSING ERROR: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Parsing error");
+            log.warn("Webhook parsing error", e);
+            return ResponseEntity.badRequest().body("Parsing error");
         }
 
-        System.out.println("📩 Verified event type: " + event.getType() + " | ID: " + event.getId());
+        // 2. Only handle the event we care about; acknowledge the rest
+        if (!"checkout.session.completed".equals(event.getType())) {
+            return ResponseEntity.ok("Ignored");
+        }
 
-        EventDataObjectDeserializer dataObjectDeserializer = event.getDataObjectDeserializer();
-        StripeObject stripeObject = dataObjectDeserializer.getObject().orElseGet(() -> {
+        // 3. Deserialize (with your fallback for API-version mismatches)
+        EventDataObjectDeserializer deserializer = event.getDataObjectDeserializer();
+        StripeObject stripeObject = deserializer.getObject().orElseGet(() -> {
             try {
-                return dataObjectDeserializer.deserializeUnsafe();
+                return deserializer.deserializeUnsafe();
             } catch (Exception e) {
-                System.out.println("❌ Unsafe deserialization failed: " + e.getMessage());
+                log.error("Unsafe deserialization failed for event {}", event.getId(), e);
                 return null;
             }
         });
 
-        if (stripeObject == null) {
-            System.out.println("❌ stripeObject is null for event: " + event.getId());
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Deserialization failed");
+        if (!(stripeObject instanceof Session session)) {
+            log.error("Could not read checkout session from event {}", event.getId());
+            return ResponseEntity.status(500).body("Deserialization failed"); // 500 = Stripe retries
         }
 
-        switch (event.getType()) {
-            case "checkout.session.completed":
-                if (stripeObject instanceof Session) {
-                    Session session = (Session) stripeObject;
-
-                    String customerEmail = session.getCustomerDetails() != null ?
-                            session.getCustomerDetails().getEmail() : null;
-                    Long amountTotal = session.getAmountTotal(); // Amount in cents
-
-                    System.out.println("SUCCESSFUL PAYMENT for session ID: " + session.getId());
-                    System.out.println("Customer Email: " + customerEmail);
-
-                    if (customerEmail != null) {
-                        // Find user by email in your database
-                        Optional<Users> optionalUser = userRepository.findByEmail(customerEmail);
-
-                        if (optionalUser.isPresent()) {
-                            Users user = optionalUser.get();
-
-                            // Calculate credits based on amountTotal (e.g., 100 cents = 10 credits)
-                            int creditsToAdd = calculateCreditsForAmount(amountTotal);
-
-                            // Fetch existing credit record or create a new one using user.getId()
-                            Credits userCredits = creditsRepository.findByUser(user)
-                                    .orElseGet(() -> {
-                                        Credits newCredits = new Credits();
-                                        newCredits.setUser(user);
-                                        newCredits.setCredits(0); // Starts at 0 if no record exists yet
-                                        return newCredits;
-                                    });
-
-                            // Update credits balance and save to database
-                            userCredits.setCredits(userCredits.getCredits() + creditsToAdd);
-                            creditsRepository.save(userCredits);
-
-                            System.out.println("✅ Successfully added " + creditsToAdd + " credits to user: " + customerEmail + ". New balance: " + userCredits.getCredits());
-
-                        } else {
-                            System.out.println("⚠️ User not found in database for email: " + customerEmail);
-                        }
-                    }
-                }
-                break;
-
-            case "payment_intent.payment_failed":
-                System.out.println("Payment failed.");
-                break;
-
-            default:
-                System.out.println("Unhandled event type: " + event.getType());
+        // 4. Don't grant credits until the money has actually arrived
+        if (!"paid".equals(session.getPaymentStatus())) {
+            log.info("Session {} not paid yet (status={})", session.getId(), session.getPaymentStatus());
+            return ResponseEntity.ok("Not paid yet");
         }
 
-        return ResponseEntity.ok("Webhook handled successfully");
-    }
+        // 5. Grant credits idempotently, using what WE put on the session at checkout
+        try {
+            Long userId = Long.valueOf(session.getClientReferenceId());
+            int credits = Integer.parseInt(session.getMetadata().get("credits"));
 
-    private int calculateCreditsForAmount(Long amountInCents) {
-        // Simple conversion rule: e.g., 100 cents ($1.00) = 10 credits
-        if (amountInCents == null) return 0;
-        return (int) (amountInCents / 10);
+            boolean granted = creditService.grantForPayment(session.getId(), userId, credits);
+            log.info("Session {} user {} credits {} granted={}", session.getId(), userId, credits, granted);
+        } catch (Exception e) {
+            log.error("Webhook processing failed for session {}", session.getId(), e);
+            return ResponseEntity.status(500).body("Processing failed");   // Stripe will retry; safe because idempotent
+        }
+
+        return ResponseEntity.ok("OK");
     }
 }
