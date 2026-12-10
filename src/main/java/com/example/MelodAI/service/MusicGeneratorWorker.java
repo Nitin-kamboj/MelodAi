@@ -33,6 +33,7 @@ public class MusicGeneratorWorker {
 
     private final mus_genRepository musGenRepository;
     private final Cloudinary cloudinary;
+    private final CreditService creditService;
 
     @Value("${google.gemini.api-key}")
     private String apiKey;
@@ -164,5 +165,11 @@ public class MusicGeneratorWorker {
             track.setStatus("FAILED");
             musGenRepository.save(track);
         }
+    }
+
+    private void failAndRefund(Music_Generated track) {
+        track.setStatus("FAILED");
+        musGenRepository.save(track);
+        creditService.refundOne(track.getUser().getId());
     }
 }
