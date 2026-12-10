@@ -9,6 +9,8 @@ import com.example.MelodAI.repository.CreditsRepository;
 import com.example.MelodAI.repository.mus_genRepository;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @RequiredArgsConstructor
@@ -17,28 +19,32 @@ public class MusicService {
     private final mus_genRepository musGenRepository;
     private final CreditsRepository creditsRepository;
     private final MusicGeneratorWorker musicGeneratorWorker;
+    private final CreditService creditService;
 
      @Transactional
-    public Music_Generated musicGenerated(Long userId, String title){ //title here is the prompt given by the user
+    public Music_Generated musicGenerated(Long userId, String prompt){ //title here is the prompt given by the user
         // check the userCredits
         Credits userCredits = creditsRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User credit profile not found."));
 
-        if(userCredits.getCredits() <= 0){
-            throw new RuntimeException("Insufficient credits! Please upgrade your account.");
-        }
-        userCredits.setCredits(userCredits.getCredits() - 1);
-        creditsRepository.save(userCredits);
+         if (!creditService.deductOne(userId)) {
+             throw new RuntimeException("Insufficient credits! Please upgrade your account.");
+         }
 
         Music_Generated track = new Music_Generated();
         track.setUser(userCredits.getUser());
-        track.setTitle(title);
+        track.setTitle(prompt.trim().split("\\s+")[0]);
         track.setStatus("PENDING");
 
-        Music_Generated savedTrack = musGenRepository.saveAndFlush(track);
-        musicGeneratorWorker.generateMusicAsync(savedTrack.getId(),title);
+        Music_Generated saved = musGenRepository.saveAndFlush(track);
+         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+             @Override
+             public void afterCommit() {
+                 musicGeneratorWorker.generateMusicAsync(saved.getId(), prompt);
+             }
+         });
 
-        return savedTrack;
+        return saved;
     }
 
     // Get the status of a single track
