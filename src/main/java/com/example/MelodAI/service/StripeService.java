@@ -1,5 +1,6 @@
 package com.example.MelodAI.service;
 
+import com.example.MelodAI.dto.CreditPackage;
 import com.stripe.Stripe;
 import com.stripe.exception.StripeException;
 import com.stripe.model.checkout.Session;
@@ -22,25 +23,25 @@ public class StripeService {
         Stripe.apiKey = secretKey;
     }
 
-    public String createCheckoutSession(Long amount, String productName, String email) throws StripeException {
-        // Redirect URLs after payment success or cancellation
-        String successUrl = frontendUrl + "/dashboard?session_id={CHECKOUT_SESSION_ID}";
-        String cancelUrl = frontendUrl + "/checkout";
+    public String createCheckoutSession(Long userId, CreditPackage pkg, String email)
+            throws StripeException {
 
         SessionCreateParams.Builder paramsBuilder = SessionCreateParams.builder()
                 .setMode(SessionCreateParams.Mode.PAYMENT)
-                .setSuccessUrl(successUrl)
-                .setCancelUrl(cancelUrl)
+                .setSuccessUrl(frontendUrl + "/dashboard?session_id={CHECKOUT_SESSION_ID}")
+                .setCancelUrl(frontendUrl + "/checkout")
+                .setClientReferenceId(String.valueOf(userId))            // who is paying
+                .putMetadata("credits", String.valueOf(pkg.credits()))   // what they bought
                 .addLineItem(
                         SessionCreateParams.LineItem.builder()
                                 .setQuantity(1L)
                                 .setPriceData(
                                         SessionCreateParams.LineItem.PriceData.builder()
                                                 .setCurrency("usd")
-                                                .setUnitAmount(amount) // Amount in cents (e.g., $10.00 = 1000)
+                                                .setUnitAmount(pkg.priceCents())   // server-defined price
                                                 .setProductData(
                                                         SessionCreateParams.LineItem.PriceData.ProductData.builder()
-                                                                .setName(productName)
+                                                                .setName(pkg.credits() + " MelodAI Credits")
                                                                 .build()
                                                 )
                                                 .build()
@@ -49,16 +50,9 @@ public class StripeService {
                 );
 
         if (email != null && !email.isBlank()) {
-            paramsBuilder.setCustomerEmail(email);
+            paramsBuilder.setCustomerEmail(email);   // convenience only, not used for matching
         }
 
-
-
-
-        // Create a Stripe Checkout Session
-        Session session = Session.create(paramsBuilder.build());
-
-        // Return the secure Stripe-hosted payment URL
-        return session.getUrl();
+        return Session.create(paramsBuilder.build()).getUrl();
     }
 }
