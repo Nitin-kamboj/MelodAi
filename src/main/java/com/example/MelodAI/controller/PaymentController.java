@@ -1,9 +1,11 @@
 package com.example.MelodAI.controller;
 
+import com.example.MelodAI.dto.CreditPackage;
 import com.example.MelodAI.model.Users;
 import com.example.MelodAI.repository.usersRepository;
 import com.example.MelodAI.service.StripeService;
 import com.stripe.exception.StripeException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -11,46 +13,42 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/payment")
-@CrossOrigin(origins = "http://localhost:3000") // Matches your frontend URL
 public class PaymentController {
 
     @Autowired
     private StripeService stripeService;
 
     @Autowired
-    usersRepository usersRepository;
-
+    private usersRepository usersRepository;
 
     @PostMapping("/create-checkout-session")
-    public ResponseEntity<?> createCheckoutSession(@RequestBody (required = false) Map<String, Object> request, Authentication authentication) {
+    public ResponseEntity<?> createCheckoutSession(@RequestBody Map<String, String> request,
+                                                   Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return ResponseEntity.status(401).body(Map.of("error", "Unauthorized"));
+        }
+
+        // The client only says WHICH package; the server decides price and credits
+        CreditPackage pkg = CreditPackage.ALL.get(request.get("packageId"));
+        if (pkg == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Unknown package"));
+        }
+
+        Users user = usersRepository.findByUsername(authentication.getName())
+                .orElse(null);
+        if (user == null) {
+            return ResponseEntity.status(401).body(Map.of("error", "Unauthorized"));
+        }
+
         try {
-            if (authentication == null || !authentication.isAuthenticated()) {
-                return ResponseEntity.status(401).body(Map.of("error", "Unauthorized"));
-            }
-            if (request == null) {
-                request = Map.of();
-            }
-            // Extract amount (in cents) and product name from the incoming JSON request
-            Long amount = Long.valueOf(request.getOrDefault("amount", 1000).toString());
-            String productName = (String) request.getOrDefault("productName", "MelodAI Credits");
-
-
-            String username = authentication.getName();
-            Users user = usersRepository.findByUsername(username)
-                    .orElseThrow(() -> new RuntimeException("User not found"));
-
-            // Call the service to generate the Stripe-hosted checkout URL
-            String checkoutUrl = stripeService.createCheckoutSession(amount, productName, user.getEmail());
-
-            // Return the URL to the frontend so it can redirect the user
+            String checkoutUrl = stripeService.createCheckoutSession(user.getId(), pkg, user.getEmail());
             return ResponseEntity.ok(Map.of("checkoutUrl", checkoutUrl));
-
         } catch (StripeException ex) {
-            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
-        } catch (Exception ex) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Invalid request parameters: " + ex.getMessage()));
+            log.error("Stripe checkout creation failed for user {}", user.getId(), ex);
+            return ResponseEntity.status(502).body(Map.of("error", "Could not start checkout"));
         }
     }
 }
