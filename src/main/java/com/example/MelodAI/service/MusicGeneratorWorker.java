@@ -116,6 +116,7 @@ public class MusicGeneratorWorker {
                 log.info("Lyria output text: {}", interaction.outputText().orElse("NO TEXT"));
 
                 track.setStatus("FAILED");
+                failAndRefund(track);
                 musGenRepository.save(track);
                 return;
             }
