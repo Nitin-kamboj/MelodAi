@@ -1,9 +1,11 @@
 
 package com.example.MelodAI.controller;
 
-import com.example.MelodAI.model.Users;
+import com.example.MelodAI.dto.RegisterRequest;
+import com.example.MelodAI.dto.UserResponse;
 import com.example.MelodAI.service.Userservice;
 
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,9 +22,9 @@ public class Usercontroller {
     Userservice userservice;
 
     @PostMapping("/register")
-    public ResponseEntity<?> registerUser(@RequestBody Users user) {
+    public ResponseEntity<?> registerUser(@Valid @RequestBody RegisterRequest request) {
         try {
-            Users registeredUser = userservice.registerUser(user);
+            UserResponse registeredUser = userservice.registerUser(request);
 
             return new ResponseEntity<>(
                     registeredUser,

@@ -19,6 +19,8 @@ import com.example.MelodAI.repository.usersRepository;
 import com.example.MelodAI.security.jwtUtil;
 
 import jakarta.transaction.Transactional;
+import com.example.MelodAI.dto.RegisterRequest;
+import com.example.MelodAI.dto.UserResponse;
 
 @Service
 public class Userservice {
@@ -42,19 +44,26 @@ public class Userservice {
     private long refreshTokenExpirationMs;
 
     @Transactional
-    public Users registerUser(Users users){
-        if (usersRepository.findByUsername(users.getUsername()).isPresent()) {
+    public UserResponse registerUser(RegisterRequest request) {
+        String username = request.username().trim();
+        String email = request.email().trim();
+
+        if (usersRepository.findByUsername(username).isPresent()) {
             throw new RuntimeException("Username is already taken!");
         }
 
-        if (usersRepository.findByEmail(users.getEmail()).isPresent()) {
+        if (usersRepository.findByEmail(email).isPresent()) {
             throw new RuntimeException("Email is already registered!");
         }
 
-        // Hash password
-        users.setPassword(passwordEncoder.encode(users.getPassword()));
+        Users user = new Users();
+        user.setUsername(username);
+        user.setName(request.name().trim());
+        user.setEmail(email);
+        user.setPassword(passwordEncoder.encode(request.password()));
+        user.setRole(Users.Role.USER);
 
-        Users savedUser = usersRepository.save(users);
+        Users savedUser = usersRepository.save(user);
 
         Credits initialCredits = new Credits();
         initialCredits.setUser(savedUser);
@@ -62,7 +71,7 @@ public class Userservice {
 
         creditsRepository.save(initialCredits);
 
-        return savedUser;
+        return UserResponse.from(savedUser);
     }
 
     @Transactional
