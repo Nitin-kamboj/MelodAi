@@ -23,6 +23,10 @@ public class MusicService {
 
      @Transactional
     public Music_Generated musicGenerated(Long userId, String prompt){ //title here is the prompt given by the user
+
+         if (prompt == null || prompt.isBlank()) {
+             throw new IllegalArgumentException("Prompt cannot be empty.");
+         }
         // check the userCredits
         Credits userCredits = creditsRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User credit profile not found."));
