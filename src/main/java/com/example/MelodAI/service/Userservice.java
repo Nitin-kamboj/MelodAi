@@ -38,7 +38,7 @@ public class Userservice {
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;
 
-    @Value("{refreshTokenExpirationMs}")
+    @Value("${refreshTokenExpirationMs}")
     private long refreshTokenExpirationMs;
 
     @Transactional

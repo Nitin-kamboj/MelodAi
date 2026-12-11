@@ -145,6 +145,7 @@ public class MusicGeneratorWorker {
             if (audioUrl == null || audioUrl.isBlank()) {
                 log.error("Cloudinary returned no secure URL for track ID: {}", trackId);
                 track.setStatus("FAILED");
+                failAndRefund(track);
                 musGenRepository.save(track);
                 return;
             }
@@ -159,10 +160,12 @@ public class MusicGeneratorWorker {
 
         } catch (IOException e) {
             log.error("Cloudinary upload failed for track ID: {}", trackId, e);
+            failAndRefund(track);
             track.setStatus("FAILED");
             musGenRepository.save(track);
         } catch (Exception e) {
             log.error("Music generation failed for track ID: {}", trackId, e);
+            failAndRefund(track);
             track.setStatus("FAILED");
             musGenRepository.save(track);
         }
