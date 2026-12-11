@@ -2,11 +2,13 @@ package com.example.MelodAI.config;
 
 import com.example.MelodAI.service.CloudinaryStorageService;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import java.io.InputStream;
 import java.net.URL;
 
 @Component
+@Profile("local-test")
 public class CloudinaryTestRunner implements CommandLineRunner {
 
     private final CloudinaryStorageService cloudinaryStorageService;
