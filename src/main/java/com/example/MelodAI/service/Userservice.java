@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,8 @@ public class Userservice {
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;
 
-    private final long refreshTokenExpirationMs = 9000000;
+    @Value("{refreshTokenExpirationMs}")
+    private long refreshTokenExpirationMs;
 
     @Transactional
     public Users registerUser(Users users){
