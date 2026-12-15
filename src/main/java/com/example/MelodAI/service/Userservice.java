@@ -113,7 +113,11 @@ public class Userservice {
         RefreshToken token = refreshTokenRepository.findByToken(requestRefreshToken)
                 .orElseThrow(() -> new RuntimeException("Refresh token not found!"));
 
-        if (token.getExpirationDate().isBefore(Instant.now()) || !jwtUtil.validateToken(requestRefreshToken)) {
+        boolean validForOwner = jwtUtil.usernameFromRefreshToken(requestRefreshToken)
+                .filter(name -> name.equals(token.getUser().getUsername()))
+                .isPresent();
+
+        if (token.getExpirationDate().isBefore(Instant.now()) || !validForOwner) {
             refreshTokenRepository.delete(token);
             throw new RuntimeException("Refresh token has expired. Please log in again.");
         }
